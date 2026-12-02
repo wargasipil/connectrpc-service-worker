@@ -1,0 +1,65 @@
+{
+  "name": "@wargasipil/connectrpc-service-worker",
+  "version": "0.1.0",
+  "description": "Connect RPC between a Chrome extension's service worker and its pages, content scripts and allowed websites, over chrome.runtime ports.",
+  "keywords": [
+    "connectrpc",
+    "connect",
+    "protobuf",
+    "chrome-extension",
+    "service-worker",
+    "manifest-v3",
+    "rpc",
+    "transport"
+  ],
+  "homepage": "https://github.com/wargasipil/connectrpc-service-worker#readme",
+  "bugs": "https://github.com/wargasipil/connectrpc-service-worker/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wargasipil/connectrpc-service-worker.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test --test-timeout=20000 \"build/test/**/*.test.js\"",
+    "generate": "buf generate",
+    "example:build": "node example/build.mjs",
+    "test:e2e": "npm run build && npm run example:build && playwright test",
+    "check": "npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "peerDependencies": {
+    "@bufbuild/protobuf": "^2.7.0",
+    "@connectrpc/connect": "^2.3.0"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.75.0",
+    "@bufbuild/protobuf": "2.17.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@connectrpc/connect": "2.3.0",
+    "@playwright/test": "1.61.1",
+    "@types/chrome": "0.3.9",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

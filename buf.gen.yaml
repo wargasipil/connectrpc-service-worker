@@ -1,0 +1,8 @@
+# The example's service (example/proto) -> example/gen. Run `npm run generate`.
+version: v2
+inputs:
+  - directory: example/proto
+plugins:
+  - local: protoc-gen-es
+    out: example/gen
+    opt: [target=ts, import_extension=js]

@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package example.v1;
+
+// ExampleService is served by the example extension's service worker
+// (example/src/background.ts). The package's tests use it too.
+service ExampleService {
+  // Say answers with the sentence and who called.
+  rpc Say(SayRequest) returns (SayResponse);
+  // Count streams the numbers 1 to `to`, one every `interval_ms`.
+  rpc Count(CountRequest) returns (stream CountResponse);
+  // Fail always fails, with the code and message asked for.
+  rpc Fail(FailRequest) returns (FailResponse);
+  // Sleep waits `duration_ms`, or until the call is cancelled.
+  rpc Sleep(SleepRequest) returns (SleepResponse);
+  // Echo sends the bytes back; used to try large messages.
+  rpc Echo(EchoRequest) returns (EchoResponse);
+  // Upload is client streaming, which this package does not support yet.
+  rpc Upload(stream UploadRequest) returns (UploadResponse);
+  // Chat is bidirectional streaming, which this package does not support yet.
+  rpc Chat(stream ChatRequest) returns (stream ChatResponse);
+}
+
+message SayRequest {
+  string sentence = 1;
+}
+
+message SayResponse {
+  string sentence = 1;
+  Caller caller = 2;
+}
+
+// Caller is what the service worker knows about who called.
+message Caller {
+  bool external = 1;
+  string origin = 2;
+  // 0 when the call did not come from a tab.
+  int32 tab_id = 3;
+  string url = 4;
+}
+
+message CountRequest {
+  int32 to = 1;
+  int32 interval_ms = 2;
+  // When set, the stream fails with `aborted` instead of sending this number.
+  int32 fail_at = 3;
+}
+
+message CountResponse {
+  int32 number = 1;
+}
+
+message FailRequest {
+  // A Connect code name, such as "permission_denied".
+  string code = 1;
+  string message = 2;
+}
+
+message FailResponse {}
+
+message SleepRequest {
+  int32 duration_ms = 1;
+}
+
+message SleepResponse {}
+
+message EchoRequest {
+  bytes data = 1;
+}
+
+message EchoResponse {
+  bytes data = 1;
+}
+
+message UploadRequest {
+  string chunk = 1;
+}
+
+message UploadResponse {
+  int32 count = 1;
+}
+
+message ChatRequest {
+  string text = 1;
+}
+
+message ChatResponse {
+  string text = 1;
+}

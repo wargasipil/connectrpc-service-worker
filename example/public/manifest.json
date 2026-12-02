@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "connectrpc-service-worker example",
+  "version": "0.1.0",
+  "description": "Calls a Connect service in the service worker from the popup, a content script and a website.",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "connectrpc-service-worker example",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://allowed.example/*", "https://listed.example/*"],
+      "js": ["content.js"]
+    }
+  ],
+  "externally_connectable": {
+    "matches": ["https://allowed.example/*", "https://listed.example/*"]
+  }
+}
