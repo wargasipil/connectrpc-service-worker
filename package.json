@@ -1,6 +1,6 @@
 {
   "name": "@wargasipil/connectrpc-service-worker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Connect RPC between a Chrome extension's service worker and its pages, content scripts and allowed websites, over chrome.runtime ports.",
   "keywords": [
     "connectrpc",

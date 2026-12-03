@@ -6,6 +6,26 @@ All notable changes to this package are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+
+- `createCallHandler()`: the same services, request gates, interceptors and
+  limits as `serveServiceWorker`, for calls that reach the service worker some
+  other way than a `chrome.runtime` port (a WebSocket, a stream from a server
+  the service worker keeps open, a test). It takes a path, headers, a body
+  (bytes, or an async iterable of them), a `Caller` and an `AbortSignal`, and
+  answers with the Connect protocol's status, headers, body and trailers. It
+  also lists the services it serves (`services`) and answers `has(path)`.
+- `CallHandler`, `CallHandlerOptions`, `CallRequest` and `CallResponse` types.
+
+### Changed
+
+- `serveServiceWorker` runs every port call through `createCallHandler`, so
+  both share one code path. Behaviour and the port protocol (version 1) are
+  unchanged: a 0.1.0 caller and a 0.2.0 service worker work together, and the
+  other way round.
+
 ## [0.1.0]
 
 First release.
@@ -31,5 +51,6 @@ First release.
 - Peer dependencies: `@connectrpc/connect` ^2.3.0 and `@bufbuild/protobuf`
   ^2.7.0.
 
-[Unreleased]: https://github.com/wargasipil/connectrpc-service-worker/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wargasipil/connectrpc-service-worker/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wargasipil/connectrpc-service-worker/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wargasipil/connectrpc-service-worker/releases/tag/v0.1.0

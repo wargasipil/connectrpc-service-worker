@@ -27,6 +27,7 @@ tests.
 - [Quick start](#quick-start)
 - [Calling from a website](#calling-from-a-website)
 - [Knowing who called](#knowing-who-called)
+- [Calls that arrive another way](#calls-that-arrive-another-way)
 - [Security](#security)
 - [The service worker's lifecycle](#the-service-workers-lifecycle)
 - [API](#api)
@@ -219,6 +220,58 @@ router.service(TabService, {
 For a content script, `origin` and `sender.url` are those of the web page it
 runs in, and `external` is false: it is part of your extension.
 
+## Calls that arrive another way
+
+Ports are not the only way a call can reach a service worker. It may keep a
+WebSocket or a streaming `fetch` open to a server, and the server may pass
+on calls from its own clients (San Remote's hub does this: Go programs call
+services of its extension's service worker through it). `createCallHandler`
+runs such calls with the same services, request gate, interceptors and
+limits as `serveServiceWorker`, and nothing Chrome-specific:
+
+```ts
+import { Code, ConnectError } from "@connectrpc/connect";
+import { createCallHandler, serveServiceWorker } from "@wargasipil/connectrpc-service-worker";
+
+const options = { routes, requestGate };
+serveServiceWorker(options);                // calls over ports, as before
+const handler = createCallHandler(options); // calls from anywhere else
+
+// Calls from a local server, one JSON frame each way per piece
+// (base64ToBytes and bytesToBase64 are yours):
+//   in:  {id, path, header: [[name, value]], body: base64}
+//   out: {id, status, header} then {id, data: base64}... then {id, trailer} or {id, error}
+const ws = new WebSocket("ws://127.0.0.1:8080/calls");
+ws.onmessage = async (event) => {
+  const call = JSON.parse(event.data);
+  const send = (m: object) => ws.send(JSON.stringify({ id: call.id, ...m }));
+  try {
+    const res = await handler.handle({
+      path: call.path,                     // "/tabs.v1.TabService/GetTitle"
+      header: call.header,                 // Content-Type, Connect-Timeout-Ms, metadata
+      body: base64ToBytes(call.body),      // or an AsyncIterable<Uint8Array>
+      caller: { external: true, origin: "http://127.0.0.1:8080", sender: {} },
+      signal: AbortSignal.timeout(60_000), // abort it to cancel the method
+    });
+    send({ status: res.status, header: [...res.header] });
+    for await (const chunk of res.body) send({ data: bytesToBase64(chunk) });
+    send({ trailer: [...res.trailer] });
+  } catch (e) {
+    // Only what Connect can't answer itself: no such method, too big a body.
+    const err = ConnectError.from(e);
+    send({ error: { code: Code[err.code], message: err.rawMessage } });
+  }
+};
+```
+
+What goes in and out is what Connect sends over HTTP: the body of a unary
+method is its message, that of a server-streaming one its enveloped message;
+the response is the Connect protocol's status, headers and body (errors of
+service code included: a non-200 status with a JSON body for unary methods,
+an end-of-stream error for streams). So the far end can be any Connect
+client, given an HTTP server that passes the bytes through. `handler.services`
+lists the services served, for announcing them to such a server.
+
 ## Security
 
 - **Your own pages and content scripts can always call.** Content scripts run
@@ -305,6 +358,26 @@ the calls in flight with `unavailable`.
 
 It throws if `chrome.runtime.onConnect` is missing (not in an extension) or an
 option is invalid.
+
+### `createCallHandler(options)`
+
+Returns a `CallHandler` for calls that arrive some other way than a port.
+`options` are `serveServiceWorker`'s router options: `routes` (required),
+`interceptors`, `requestGate`, `readMaxBytes`, `writeMaxBytes`,
+`maxTimeoutMs`, `jsonOptions`, `binaryOptions`, `shutdownSignal`,
+`requireConnectProtocolHeader`, plus `baseUrl` (scheme and host of the
+`ctx.url` the services see; default `chrome-extension://<this extension's
+id>`). Connect protocol only.
+
+| Member | |
+|---|---|
+| `handle({ path, header?, body, caller, signal?, contextValues? })` | Runs one call. `body` is a `Uint8Array` or an `AsyncIterable<Uint8Array>`; `caller` is what `callerKey` gives the services; aborting `signal` cancels the method; `contextValues` are context values of your own to start from. Resolves to `{ status, header, body, trailer }`, `body` an `AsyncIterable<Uint8Array>` (leaving it early cancels the method), `trailer` complete once the body is read. Rejects with a `ConnectError` only for a path nobody serves (`unimplemented`), a body over `readMaxBytes` (`resource_exhausted`) or invalid headers (`invalid_argument`). |
+| `has(path)` | Whether `/pkg.Service/Method` is served. |
+| `services` | Full names of the services, in registration order. |
+| `readMaxBytes` | The request limit in effect. |
+
+`serveServiceWorker` builds one from its own options and runs every port
+call through it.
 
 ### `callerKey`, `Caller`
 

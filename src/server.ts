@@ -1,14 +1,7 @@
-import {
-  Code,
-  ConnectError,
-  createConnectRouter,
-  createContextValues,
-  type ConnectRouter,
-  type ConnectRouterOptions,
-} from "@connectrpc/connect";
-import type { UniversalHandler } from "@connectrpc/connect/protocol";
+import { Code, ConnectError, type ConnectRouter, type ConnectRouterOptions } from "@connectrpc/connect";
 import { codeToString } from "@connectrpc/connect/protocol-connect";
-import { callerKey, type Caller } from "./caller.js";
+import type { Caller } from "./caller.js";
+import { createCallHandler, notServed, tooLarge, type CallHandler } from "./handler.js";
 import { globalRuntime, usesStructuredClone, type Port, type Sender, type ServerRuntime } from "./runtime.js";
 import {
   checkNumberOption,
@@ -55,7 +48,6 @@ export interface ServiceWorkerServer {
 }
 
 interface ServerSettings {
-  url: string;
   maxChunkBytes: number;
   raw: boolean;
   readMaxBytes: number;
@@ -98,15 +90,14 @@ export function serveServiceWorker(options: ServeServiceWorkerOptions): ServiceW
   if (typeof allowOrigins !== "function" && !Array.isArray(allowOrigins)) {
     throw new TypeError("@wargasipil/connectrpc-service-worker: allowOrigins must be an array of origins or a function");
   }
-  const router = createConnectRouter({ ...routerOptions, connect: true, grpc: false, grpcWeb: false });
-  routes(router);
-  const handlers = new Map<string, UniversalHandler>();
-  for (const handler of router.handlers) handlers.set(handler.requestPath, handler);
+  const chunkBytes = checkNumberOption("maxChunkBytes", maxChunkBytes, defaultMaxChunkBytes, 1);
+  // Every port call runs through the transport-neutral handler (handler.ts),
+  // which other carriers of calls use too.
+  const handler = createCallHandler({ ...routerOptions, routes, baseUrl: `chrome-extension://${runtime.id ?? "service-worker"}` });
   const settings: ServerSettings = {
-    url: `chrome-extension://${runtime.id ?? "service-worker"}`,
-    maxChunkBytes: checkNumberOption("maxChunkBytes", maxChunkBytes, defaultMaxChunkBytes, 1),
+    maxChunkBytes: chunkBytes,
     raw: rawPayloads(payloadEncoding, usesStructuredClone(runtime)),
-    readMaxBytes: routerOptions.readMaxBytes ?? 0xffffffff,
+    readMaxBytes: handler.readMaxBytes,
   };
 
   const calls = new Set<ServerCall>();
@@ -120,7 +111,7 @@ export function serveServiceWorker(options: ServeServiceWorkerOptions): ServiceW
       refuse(port, Code.PermissionDenied, `${origin ?? "this caller"} is not allowed to call this extension`);
       return;
     }
-    const call = new ServerCall(port, { external, origin, sender }, handlers, settings, () => calls.delete(call));
+    const call = new ServerCall(port, { external, origin, sender }, handler, settings, () => calls.delete(call));
     calls.add(call);
   };
   const onConnect = (port: Port): void => accept(port, false);
@@ -152,7 +143,7 @@ class ServerCall {
   constructor(
     private readonly port: Port,
     private readonly caller: Caller,
-    private readonly handlers: Map<string, UniversalHandler>,
+    private readonly handler: CallHandler,
     private readonly s: ServerSettings,
     private readonly onDone: () => void,
   ) {
@@ -179,8 +170,11 @@ class ServerCall {
         }
         this.requestBytes += bytes.byteLength;
         // A request holds one message (plus its 5-byte envelope when streaming).
+        // Counted as it arrives, so a caller is stopped even while a request
+        // gate holds the method before it reads the body.
         if (this.requestBytes > this.s.readMaxBytes + 5) {
-          return this.fail(Code.ResourceExhausted, `request is larger than readMaxBytes (${this.s.readMaxBytes})`);
+          const err = tooLarge(this.s.readMaxBytes);
+          return this.fail(err.code, err.rawMessage);
         }
         this.requestQueue.push(bytes);
         this.notify();
@@ -210,8 +204,10 @@ class ServerCall {
     if (version !== protocolVersion) {
       return this.fail(Code.Unimplemented, `caller speaks version ${version}; this service worker speaks version ${protocolVersion}`);
     }
-    const handler = this.handlers.get(path);
-    if (handler === undefined) return this.fail(Code.Unimplemented, `${path} is not served by this service worker`);
+    if (!this.handler.has(path)) {
+      const err = notServed(path);
+      return this.fail(err.code, err.rawMessage);
+    }
     let header: Headers;
     try {
       header = listToHeaders(headerList);
@@ -219,19 +215,17 @@ class ServerCall {
       return this.fail(Code.InvalidArgument, "protocol error: invalid request header");
     }
     this.state = "running";
-    void this.run(handler, path, header);
+    void this.run(path, header);
   }
 
-  private async run(handler: UniversalHandler, path: string, header: Headers): Promise<void> {
+  private async run(path: string, header: Headers): Promise<void> {
     try {
-      const res = await handler({
-        httpVersion: "2.0",
-        method: "POST",
-        url: this.s.url + path,
+      const res = await this.handler.handle({
+        path,
         header,
         body: this.requestBody(),
+        caller: this.caller,
         signal: this.abort.signal,
-        contextValues: createContextValues().set(callerKey, this.caller),
       });
       if (this.isDone()) return;
       this.post({ t: "head", status: res.status, header: headersToList(res.header) });

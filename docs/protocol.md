@@ -20,6 +20,15 @@ to the handlers of an ordinary Connect router. So serialization, error codes,
 metadata, deadlines and interceptors all behave as they do over HTTP. This is
 the same design as Connect's `createRouterTransport`, with a port in the middle.
 
+Since 0.2.0 the service worker's side is two layers. `createCallHandler`
+(`src/handler.ts`) knows nothing of ports: it takes a path, headers, a body,
+a `Caller` and a signal, runs the router's handler for the path, and gives
+back the status, headers, body and trailers. `ServerCall` (`src/server.ts`)
+turns port messages into one such call and the answer back into port
+messages, so code that receives calls some other way (a WebSocket, a stream
+from a server) runs the same services with the same gates, interceptors,
+`callerKey` and limits. The messages below are unchanged from 0.1.0.
+
 ## One port per call
 
 Every call opens its own port, named `connectrpc-service-worker` unless you
